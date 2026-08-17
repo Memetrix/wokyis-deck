@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+dist/
+# Переписка с производителем — не для публичного репозитория.
+docs/LETTER.md
+docs/LETTER.txt
+docs/letter-email.html

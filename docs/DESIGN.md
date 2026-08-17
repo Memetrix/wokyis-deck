@@ -1,0 +1,90 @@
+# The look, and why it holds together
+
+The panel is one idea carried through without exception: **a small screen across
+a desk is read at a glance and clicked without aiming.** The screen is not a
+touchscreen — it is pointed at with the Mac's own cursor, from a distance, often
+while looking at something else. Everything below follows from that, and the
+places where the rules were broken are marked, because those are the ones worth
+arguing about later.
+
+## Palette
+
+```
+ink     #FFFFFF   everything drawn
+face    #393737   window and tile faces
+desk    #2C2A2A   the desktop behind the window
+shadow  #1E1C1C   hard offset shadows, never blurred
+```
+
+Four values, no gradients, no translucency, no blur. A tile is a face, a 2 px
+white border, and a 3 px shadow offset down-right with no softness at all. When
+a tile is pressed it **inverts** and moves into its own shadow — that is exactly
+what System 6 did, and it is why the panel feels physical without any animation.
+
+Colour is not part of the language. If you add any, use it as a filled area
+behind white text, never as coloured text: at this size and viewing distance
+coloured glyphs lose against a white one every time.
+
+## Type
+
+**ChiKareGo2**, a pixel face, at whole-pixel sizes with
+`-webkit-font-smoothing: none`. Antialiasing it turns it to mush; it must land
+on the pixel grid.
+
+Sizes in use: 24 px tile labels, 20 px track title, 18 px times, 16 px artist,
+15 px subtitles. Below 15 px the face stops being legible across a desk, which
+is the only reason those numbers are what they are.
+
+The face has no Cyrillic and no extended Latin. Text outside its range falls
+back to a system font. Mixing two faces in one line is ugly, and it is still the
+right answer: the alternative is transliterating somebody's name into an
+alphabet they did not choose.
+
+## Icons
+
+1-bit, white ink on transparency, drawn or converted at 512 px and displayed
+with `image-rendering: pixelated`. Never smoothed — a smooth icon beside this
+typeface reads as a mistake.
+
+Icons are **silhouettes with the detail knocked out**, not outlines. That is
+what survives being shrunk to 46 px on a panel seen from two feet away.
+
+## Layout
+
+- 7 px between tiles, 8 px of padding around the grid. One rhythm everywhere.
+- Tiles fill their row; the grid is `1fr` columns and `1fr` rows, so a panel of
+  four tiles and a panel of nine both look deliberate.
+- The window keeps its 26 px title bar with the striped pattern and the empty
+  close box. It costs a little height and it is what makes the thing read as a
+  Macintosh rather than as a web page.
+
+## The media card
+
+The one place with more than tiles, and the rules bend for it:
+
+- **The cover takes whatever height is left** and the picture is *contained*
+  inside it. Video thumbnails are 16:9 and album art is square; cropping to
+  either shape throws away half of the other. Empty strips at the sides are the
+  honest cost.
+- **Position and volume are cells, not bars.** A filled square is countable at a
+  glance; a smooth bar has to be estimated.
+- **The cover is a button** — play and pause. It is where a hand goes first when
+  a video is on screen, and it inverts when pressed like everything else.
+- **Transport arrows are drawn shapes, not pixel icons.** This is the one place
+  the icon rule is broken on purpose: at 26 px a drawn triangle is exact on
+  every machine, while a pixel glyph would be guesswork.
+- A title too long to fit scrolls; one that fits stays still, because moving
+  text is harder to read and there is no reason to pay that cost twice.
+- A long artist name is trimmed with **two dots**, not an ellipsis — the face may
+  not carry `…` and would draw an empty box.
+
+## What was tried and dropped
+
+- **Ordered (Bayer) and threshold dithering** for cover art, alongside
+  Floyd–Steinberg, switchable from the card. Floyd won every comparison and the
+  buttons cost more room than the choice was worth.
+- **A narrow escape route** in an earlier layout: making a gap smaller to stop
+  the cursor slipping through it also made it nearly impossible to get back out.
+  Where something can be fallen into, make the way out *wider*, not narrower.
+- **Coloured status text.** Three attempts, unreadable each time. Colour became a
+  filled area behind white text instead.
