@@ -7,10 +7,11 @@ instructions from outside.
 
 ![The panel](docs/screenshots/panel.png)
 
-It is built for the Wokyis M5's 1280×720 screen — and scales to other sizes —
-driven by the Mac's own mouse and keyboard, which is why everything on it is a
-target big enough to hit without aiming: no sliders, no drop-downs, no small
-hit areas.
+It is built for the Wokyis M5's screen and reads the same at whatever logical
+resolution macOS picks for it — 960×540, 1280×720 or 1920×1080 — because every
+size on the page follows the window. It is driven by the Mac's own mouse and
+keyboard, which is why everything on it is a target big enough to hit without
+aiming: no sliders, no drop-downs, no small hit areas.
 
 ---
 

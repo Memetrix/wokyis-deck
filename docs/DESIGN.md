@@ -51,6 +51,15 @@ what survives being shrunk to 46 px on a panel seen from two feet away.
 
 ## Layout
 
+Everything is measured in `rem`, and the root size follows the window: the
+smaller of *width ÷ 1280* and *height ÷ 720*, snapped to a multiple of four
+pixels. The snapping is not fussiness — every measurement on the page is a
+quarter-rem multiple, so a root of 12, 16 or 24 lands each of them on a whole
+pixel, and the pixel typeface stays crisp instead of dissolving at 13.5 px. The
+same panel at 960×540, 1280×720 and 1920×1080 is the same picture at three
+scales, which is what a small screen with a user-chosen display mode needs.
+
+
 - 7 px between tiles, 8 px of padding around the grid. One rhythm everywhere.
 - Tiles fill their row; the grid is `1fr` columns and `1fr` rows, so a panel of
   four tiles and a panel of nine both look deliberate.

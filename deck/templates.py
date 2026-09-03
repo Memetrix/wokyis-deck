@@ -14,7 +14,8 @@ CSS = f"""
  @font-face {{ font-family:"ChiKareGo2"; src:url("/font.ttf") format("truetype");
                font-display:block; }}
  * {{ margin:0; padding:0; box-sizing:border-box; }}
- body {{ height:100vh; overflow:hidden; padding:8px; color:{SKIN['ink']};
+ html {{ font-size:16px; }}
+ body {{ height:100vh; overflow:hidden; padding:.5rem; color:{SKIN['ink']};
          background:repeating-conic-gradient({SKIN['desk']} 0 25%,
                     {SKIN['face']} 0 50%) 0 0/3px 3px;
          font-family:"ChiKareGo2",Geneva,Monaco,sans-serif;
@@ -23,22 +24,22 @@ CSS = f"""
  .win {{ height:100%; background:{SKIN['face']}; border:2px solid {SKIN['ink']};
          box-shadow:4px 4px 0 {SKIN['shadow']}; display:flex;
          flex-direction:column; }}
- .bar {{ height:26px; flex:none; border-bottom:2px solid {SKIN['ink']};
+ .bar {{ height:1.625rem; flex:none; border-bottom:2px solid {SKIN['ink']};
          display:flex; align-items:center; gap:7px; padding:0 6px;
          background:repeating-linear-gradient({SKIN['ink']} 0 1px,
                     {SKIN['face']} 1px 4px); }}
- .box {{ width:15px; height:15px; border:2px solid {SKIN['ink']};
+ .box {{ width:1rem; height:1rem; border:2px solid {SKIN['ink']};
          background:{SKIN['face']}; flex:none; }}
- .name {{ background:{SKIN['face']}; padding:0 9px; font-size:16px; }}
- .body {{ flex:1; display:flex; gap:7px; padding:8px; min-height:0; }}
+ .name {{ background:{SKIN['face']}; padding:0 .5rem; font-size:1rem; }}
+ .body {{ flex:1; display:flex; gap:.5rem; padding:.5rem; min-height:0; }}
  .grid {{ flex:1; display:none; grid-template-columns:repeat(3,1fr);
-          grid-auto-rows:1fr; gap:7px; min-width:0; }}
+          grid-auto-rows:1fr; gap:.5rem; min-width:0; }}
  .grid.on {{ display:grid; }}
  .key {{ background:{SKIN['face']}; border:2px solid {SKIN['ink']};
          border-radius:6px; box-shadow:3px 3px 0 {SKIN['shadow']};
          color:{SKIN['ink']}; display:flex; align-items:center;
-         justify-content:center; gap:10px; cursor:pointer; font:inherit;
-         font-size:24px; padding:6px; overflow:hidden; }}
+         justify-content:center; gap:.5rem; cursor:pointer; font:inherit;
+         font-size:1.5rem; padding:.25rem; overflow:hidden; }}
  /* Pressed inverts, the way System 6 did — and the ink flips with it. */
  .key:active, .key.hit {{ background:{SKIN['ink']}; color:{SKIN['desk']};
                           box-shadow:0 0 0; transform:translate(3px,3px); }}
@@ -47,19 +48,19 @@ CSS = f"""
  .key.on {{ background:{SKIN['ink']}; color:{SKIN['desk']}; }}
  .key.on .ico {{ filter:invert(1); }}
  /* Nearest neighbour: these are pixel art and must not be smoothed. */
- .ico {{ width:46px; height:46px; flex:none; image-rendering:pixelated;
+ .ico {{ width:3rem; height:3rem; flex:none; image-rendering:pixelated;
          display:block; }}
  .wl {{ text-align:left; line-height:1.05; min-width:0; }}
- .sub {{ display:block; font-size:15px; opacity:.75; font-style:normal; }}
+ .sub {{ display:block; font-size:1rem; opacity:.75; font-style:normal; }}
 
  /* The media card, when there is something to play. */
  /* Sized for 1280x720 — the M5's own panel — and still right at 960x540. */
- .col {{ width:30vw; min-width:344px; max-width:420px; flex:none;
-         display:flex; flex-direction:column; gap:7px; }}
+ .col {{ width:30vw; min-width:21rem; flex:none;
+         display:flex; flex-direction:column; gap:.5rem; }}
  .card {{ flex:1; min-height:0; background:{SKIN['face']};
           border:2px solid {SKIN['ink']}; border-radius:6px;
-          box-shadow:3px 3px 0 {SKIN['shadow']}; padding:8px; display:flex;
-          flex-direction:column; gap:6px; overflow:hidden; }}
+          box-shadow:3px 3px 0 {SKIN['shadow']}; padding:.5rem; display:flex;
+          flex-direction:column; gap:.25rem; overflow:hidden; }}
  /* The cover takes whatever is left and the picture is contained inside it, so
     a 16:9 thumbnail is never cropped and square art is never stretched. */
  .cover {{ width:100%; flex:1; min-height:0; border:2px solid {SKIN['ink']};
@@ -67,39 +68,39 @@ CSS = f"""
            image-rendering:pixelated; cursor:pointer; }}
  .cover.hit {{ filter:invert(1); }}
  .mq {{ flex:none; overflow:hidden; white-space:nowrap; }}
- .mq span {{ display:inline-block; font-size:20px; }}
+ .mq span {{ display:inline-block; font-size:1.25rem; }}
  @keyframes marquee {{ from {{ transform:translateX(0); }}
                        to {{ transform:translateX(-50%); }} }}
  .mq span.roll {{ animation:marquee 15s linear infinite; }}
- .cinfo {{ flex:none; display:flex; align-items:center; gap:8px; min-width:0; }}
- .artist {{ flex:1; min-width:0; font-size:16px; opacity:.75;
+ .cinfo {{ flex:none; display:flex; align-items:center; gap:.5rem; min-width:0; }}
+ .artist {{ flex:1; min-width:0; font-size:1rem; opacity:.75;
             overflow:hidden; white-space:nowrap; }}
- .times {{ flex:none; font-size:18px; }}
+ .times {{ flex:none; font-size:1.25rem; }}
  /* Cells rather than bars: a filled square is countable across a desk. */
- .cells {{ flex:none; display:flex; gap:3px; }}
- .cells i {{ flex:1; height:18px; border:2px solid {SKIN['ink']}; }}
+ .cells {{ flex:none; display:flex; gap:.25rem; }}
+ .cells i {{ flex:1; height:1.25rem; border:2px solid {SKIN['ink']}; }}
  .cells i.on, .vol i.on {{ background:{SKIN['ink']}; }}
- .trans {{ flex:none; height:56px; display:flex; gap:7px; }}
+ .trans {{ flex:none; height:3.5rem; display:flex; gap:.5rem; }}
  .trans .key {{ flex:1; }}
  .trans .key.play {{ flex:1.6; }}
- .volrow {{ flex:none; height:48px; display:flex; gap:7px; }}
+ .volrow {{ flex:none; height:3rem; display:flex; gap:.5rem; }}
  .vol {{ flex:1; border:2px solid {SKIN['ink']}; border-radius:6px;
          box-shadow:3px 3px 0 {SKIN['shadow']}; display:flex;
-         align-items:flex-end; gap:3px; padding:5px; }}
+         align-items:flex-end; gap:.25rem; padding:.25rem; }}
  .vol i {{ flex:1; border:2px solid {SKIN['ink']}; }}
- .mini {{ width:48px; flex:none; background:{SKIN['face']};
+ .mini {{ width:3rem; flex:none; background:{SKIN['face']};
           border:2px solid {SKIN['ink']}; border-radius:6px;
           box-shadow:3px 3px 0 {SKIN['shadow']}; color:{SKIN['ink']};
-          font:inherit; font-size:24px; cursor:pointer; }}
+          font:inherit; font-size:1.5rem; cursor:pointer; }}
  .mini:active, .mini.hit {{ background:{SKIN['ink']}; color:{SKIN['desk']};
                             box-shadow:0 0 0; transform:translate(3px,3px); }}
  /* Transport arrows are drawn, not pixel art: at this size a glyph would be
     guesswork, and a triangle is the same shape on every machine. */
  .tri {{ display:block; }}
- .tri.play {{ width:0; height:0; border-left:22px solid {SKIN['ink']};
-              border-top:14px solid transparent;
-              border-bottom:14px solid transparent; }}
- .tri.back, .tri.fwd {{ width:26px; height:26px;
+ .tri.play {{ width:0; height:0; border-left:1.5rem solid {SKIN['ink']};
+              border-top:1rem solid transparent;
+              border-bottom:1rem solid transparent; }}
+ .tri.back, .tri.fwd {{ width:1.75rem; height:1.75rem;
    background:{SKIN['ink']};
    clip-path:polygon(0 50%, 45% 0, 45% 40%, 100% 0, 100% 100%, 45% 60%, 45% 100%); }}
  .tri.fwd {{ transform:scaleX(-1); }}
@@ -108,6 +109,19 @@ CSS = f"""
 
 SCRIPT = r"""
 var lastCover = -1, lastTitle = null, lastArtist = null, rev = null;
+
+// One design, any logical resolution macOS happens to pick for this screen:
+// 960x540, 1280x720 or 1920x1080 must all read the same. Everything is sized in
+// rem, and the root size follows the window width — snapped to a multiple of
+// four so that every quarter-rem measurement lands on a whole pixel, which a
+// pixel typeface needs to stay crisp.
+function fitType() {
+  var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+  var root = Math.max(8, 4 * Math.round(4 * s));
+  document.documentElement.style.fontSize = root + 'px';
+}
+fitType();
+window.addEventListener('resize', fitType);
 
 function show(page) {
   document.querySelectorAll('.grid').forEach(function (g) {
