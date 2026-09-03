@@ -18,13 +18,20 @@ from .config import ACTIONS, SKIN
 LABELS = {"open": "Open app / file / folder", "shell": "Run a command",
           "page": "Go to page", "focus": "Toggle Do Not Disturb",
           "lock": "Lock the screen", "bluetooth": "Connect a Bluetooth device",
-          "screenshot": "Screenshot", "playpause": "Play / pause",
+          "screenshot": "Screenshot", "builder": "Open the builder",
+          "photos": "Photo frame",
+          "playpause": "Play / pause",
           "next": "Next track", "prev": "Previous track",
           "volup": "Volume up", "voldown": "Volume down",
           "back": "Back to the main page"}
 
 
 def page_tiles(cfg, page):
+    tiles = cfg["pages"].get(page) or []
+    if not tiles:
+        return ('<div class="empty">No tiles yet.<br>'
+                f'Open localhost:{config.PORT}/build<br>on the Mac to add some.'
+                '</div>')
     out = []
     for i, t in enumerate(cfg["pages"].get(page) or []):
         label = html.escape(t.get("label") or "")
@@ -34,7 +41,9 @@ def page_tiles(cfg, page):
         ico = (f'<img class="ico" src="/icon/{urllib.parse.quote(name)}.png" alt="">'
                if config.icon_path(name) else '<span class="ico"></span>')
         page_attr = ""
-        if t.get("action") == "page" and t.get("target"):
+        if t.get("action") == "photos":
+            page_attr = ' data-page="photos"'
+        elif t.get("action") == "page" and t.get("target"):
             page_attr = f' data-page="{html.escape(t["target"])}"'
         elif t.get("action") == "back":
             page_attr = ' data-page="main"'
@@ -53,8 +62,12 @@ def clean(cfg):
     pages = cfg.get("pages")
     if not isinstance(pages, dict) or "main" not in pages:
         raise ValueError("config needs a 'main' page")
+    photos = cfg.get("photos") or {}
     out = {"title": str(cfg.get("title") or "DECK")[:24],
            "media": bool(cfg.get("media", True)),
+           "photos": {"folder": str(photos.get("folder")
+                                    or config.PHOTOS_DEFAULT["folder"])[:512],
+                      "seconds": max(5, min(600, int(photos.get("seconds") or 20)))},
            "pages": {}}
     for name, tiles in pages.items():
         if not isinstance(tiles, list):
@@ -68,6 +81,11 @@ def clean(cfg):
                      "action": t["action"]}
             if t.get("target"):
                 entry["target"] = str(t["target"])[:512]
+            # A Bluetooth address reaches a command line, so a malformed one is
+            # dropped rather than stored and later run.
+            if entry["action"] == "bluetooth" and not config.BT_ADDR.match(
+                    entry.get("target", "")):
+                continue
             if t.get("sub"):
                 entry["sub"] = str(t["sub"])[:32]
             clean_tiles.append(entry)
@@ -133,7 +151,20 @@ BUILDER_CSS = f"""
 """
 
 BUILDER_JS = r"""
-var cfg = null, page = 'main';
+var cfg = null, page = 'main', dirty = false, icons = [];
+
+// Leaving with unsaved edits used to lose them without a word.
+window.addEventListener('beforeunload', function (e) {
+  if (!dirty) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+function mark() {
+  dirty = true;
+  var b = document.getElementById('save');
+  if (b) b.textContent = 'Save *';
+}
 
 function el(tag, attrs, kids) {
   var n = document.createElement(tag);
@@ -145,8 +176,17 @@ function el(tag, attrs, kids) {
 }
 
 function load() {
-  fetch('/api/config').then(function (r) { return r.json(); })
+  fetch('/api/icons').then(function (r) { return r.json(); })
+    .then(function (d) { icons = d.icons || []; })
+    .then(function () { return fetch('/api/config'); })
+    .then(function (r) { return r.json(); })
     .then(function (c) { cfg = c; draw(); });
+}
+
+function addTile() {
+  cfg.pages[page].push({ label: 'NEW', icon: icons[0] || '', action: 'lock' });
+  mark();
+  draw();
 }
 
 function draw() {
@@ -165,11 +205,26 @@ function draw() {
     if (!name) return;
     name = name.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
     if (!name || cfg.pages[name]) return;
-    cfg.pages[name] = [];
+    // A new page needs a way off it, or the panel is a dead end.
+    cfg.pages[name] = [{ label: 'BACK', icon: 'prev', action: 'back' }];
     page = name;
+    mark();
     draw();
   };
   tabs.appendChild(add);
+
+  var del = el('div', { class: 'tab' });
+  del.textContent = '\u2715 ' + page;
+  del.title = 'Delete this page';
+  del.onclick = function () {
+    if (page === 'main') { alert('The main page cannot be deleted.'); return; }
+    if (!confirm('Delete the page "' + page + '" and its tiles?')) return;
+    delete cfg.pages[page];
+    page = 'main';
+    dirty = true;
+    draw();
+  };
+  tabs.appendChild(del);
 
   var list = document.getElementById('list');
   list.innerHTML = '';
@@ -189,7 +244,7 @@ function tileRow(t, i) {
   row.appendChild(img);
 
   var lab = el('input', { class: 'lab', value: t.label || '' });
-  lab.oninput = function () { t.label = lab.value; refreshPreview(); };
+  lab.oninput = function () { t.label = lab.value; mark(); };
   row.appendChild(lab);
 
   var sel = el('select');
@@ -199,17 +254,35 @@ function tileRow(t, i) {
     if (a === t.action) o.selected = true;
     sel.appendChild(o);
   });
-  sel.onchange = function () { t.action = sel.value; refreshPreview(); };
+  sel.onchange = function () { t.action = sel.value; mark(); };
   row.appendChild(sel);
 
   var tgt = el('input', { class: 'tgt', placeholder: 'target',
                           value: t.target || '' });
-  tgt.oninput = function () { t.target = tgt.value; refreshPreview(); };
+  tgt.oninput = function () { t.target = tgt.value; mark(); };
   row.appendChild(tgt);
+
+  var pick = el('select');
+  var none = el('option', { value: '' });
+  none.textContent = '(no icon)';
+  pick.appendChild(none);
+  icons.forEach(function (n) {
+    var o = el('option', { value: n });
+    o.textContent = n;
+    if (n === t.icon) o.selected = true;
+    pick.appendChild(o);
+  });
+  pick.onchange = function () {
+    t.icon = pick.value;
+    img.src = '/icon/' + encodeURIComponent(t.icon) + '.png';
+    img.style.visibility = t.icon ? 'visible' : 'hidden';
+    mark();
+  };
+  row.appendChild(pick);
 
   var x = el('span', { class: 'x', title: 'remove' });
   x.textContent = '✕';
-  x.onclick = function () { cfg.pages[page].splice(i, 1); draw(); };
+  x.onclick = function () { cfg.pages[page].splice(i, 1); mark(); draw(); };
   row.appendChild(x);
 
   row.ondragstart = function (e) {
@@ -225,6 +298,7 @@ function tileRow(t, i) {
     if (isNaN(from)) return;
     var tiles = cfg.pages[page];
     tiles.splice(i, 0, tiles.splice(from, 1)[0]);
+    mark();
     draw();
   };
   return row;
@@ -238,12 +312,16 @@ function refreshPreview() {
 function save(then) {
   fetch('/api/config', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Deck-Token': TOKEN },
     body: JSON.stringify(cfg)
   }).then(function (r) { return r.json(); })
     .then(function (d) {
       var s = document.getElementById('saved');
       s.textContent = d.ok ? 'saved' : ('error: ' + (d.error || '?'));
+      if (d.ok) {
+        dirty = false;
+        document.getElementById('save').textContent = 'Save';
+      }
       setTimeout(function () { s.textContent = ''; }, 2000);
       if (then) then();
       refreshPreview();
@@ -277,7 +355,7 @@ function setupDrop() {
     uris.forEach(function (u) {
       fetch('/api/add', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Deck-Token': TOKEN },
         body: JSON.stringify({ path: u, page: page })
       }).then(function (r) { return r.json(); })
         .then(function (d) {
@@ -291,16 +369,19 @@ function setupDrop() {
 document.getElementById('save').onclick = function () { save(); };
 document.getElementById('title').oninput = function (e) {
   cfg.title = e.target.value;
+  mark();
 };
 document.getElementById('media').onchange = function (e) {
   cfg.media = e.target.checked;
+  mark();
 };
+document.getElementById('addtile').onclick = addTile;
 setupDrop();
 load();
 """
 
 
-def builder_page(cfg):
+def builder_page(cfg, token=""):
     actions = ",".join(f'"{a}"' for a in ACTIONS)
     labels = ",".join(f'"{a}":"{LABELS.get(a, a)}"' for a in ACTIONS)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -319,15 +400,16 @@ Mac and have the same panel.</p>
     <div class="row">
       <label>Title <input id="title" size="10"></label>
       <label><input type="checkbox" id="media"> media card</label>
+      <button class="ghost" id="addtile">+ Tile</button>
       <button class="act" id="save">Save</button>
       <span id="saved"></span>
     </div>
-    <p class="note">Tiles act only on the machine running this server; the panel
-    itself can be opened from any screen on the network.</p>
+    <p class="note">Everything here runs on this Mac only: the server listens on
+    loopback, and a tile acts on the machine you are sitting at.</p>
   </div>
   <div class="panel preview">
     <iframe id="pv" src="/"></iframe>
   </div>
 </div>
-<script>var ACTIONS=[{actions}];var LABELS={{{labels}}};{BUILDER_JS}</script>
+<script>var ACTIONS=[{actions}];var LABELS={{{labels}}};var TOKEN={token!r};{BUILDER_JS}</script>
 </body></html>"""

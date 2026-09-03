@@ -8,8 +8,10 @@ machine; the panel itself is readable from the network, because that is how the
 little screen gets it.
 """
 
+import html
 import json
 import os
+import secrets
 import shutil
 import socketserver
 import subprocess
@@ -19,7 +21,7 @@ import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler
 
-from . import builder, config, media, templates
+from . import builder, config, media, photos, templates
 
 
 def sh(cmd, timeout=8):
@@ -41,9 +43,16 @@ def focus_state():
 
 
 def bluetooth_connected(addr):
-    if not (addr and shutil.which("blueutil")):
+    """Never through a shell: this string comes from a config file, and the
+    check runs on every poll of the panel, with no click involved."""
+    if not (addr and config.BT_ADDR.match(addr) and shutil.which("blueutil")):
         return False
-    return sh(f"blueutil --is-connected {addr}", timeout=6) == "1"
+    try:
+        out = subprocess.run(["blueutil", "--is-connected", addr],
+                             capture_output=True, text=True, timeout=6).stdout
+    except Exception:
+        return ""
+    return out.strip() == "1"
 
 
 def perform(tile):
@@ -63,12 +72,21 @@ def perform(tile):
     elif action == "focus":
         subprocess.Popen(["shortcuts", "run",
                           "Focus " + ("Off" if focus_state() else "On")])
-    elif action == "bluetooth" and target and shutil.which("blueutil"):
-        subprocess.Popen(["blueutil", "--connect", target])
+    elif action == "bluetooth" and config.BT_ADDR.match(target or ""):
+        if shutil.which("blueutil"):
+            subprocess.Popen(["blueutil", "--connect", target])
+    elif action == "builder":
+        subprocess.Popen(["open", f"http://localhost:{config.PORT}/build"])
     elif action in ("playpause", "next", "prev"):
-        media.transport(action)
+        # Deciding between "next track" and "skip 10 s" means asking the player
+        # twice with a pause in between — three seconds the button must not
+        # spend holding the request open, or people press it again.
+        threading.Thread(target=media.transport, args=(action,),
+                         daemon=True).start()
     elif action in ("volup", "voldown"):
-        vol = max(0, min(100, media.volume() + (6 if action == "volup" else -6)))
+        # Ten cells on the meter, so ten steps: a step of six left every third
+        # press with nothing to show for it.
+        vol = max(0, min(100, media.volume() + (10 if action == "volup" else -10)))
         sh(f"osascript -e 'set volume output volume {vol}'")
         media.sample_volume()
 
@@ -130,14 +148,30 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, code=200):
         self._send(json.dumps(obj).encode(), "application/json", code)
 
-    def _local(self):
-        """Anything that acts, or that edits the panel, is local-only. The panel
-        is served to the network so the small screen can show it; nothing that
-        changes this machine follows it out there."""
-        if self.client_address[0] in ("127.0.0.1", "::1"):
-            return True
-        self._send(b"local only", "text/plain", 403)
-        return False
+    def _allowed(self, q=None):
+        """Being on loopback proves nothing: every browser on this Mac is
+        127.0.0.1, so a page the user happens to visit could otherwise post a
+        new panel and run its tiles. Two gates instead: a secret this server
+        only ever hands to its own pages, and a refusal of anything a foreign
+        site initiated."""
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            self._send(b"local only", "text/plain", 403)
+            return False
+        site = self.headers.get("Sec-Fetch-Site")
+        if site not in (None, "same-origin", "none"):
+            self._send(b"cross-site", "text/plain", 403)
+            return False
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlparse(origin).hostname not in (
+                "localhost", "127.0.0.1", "::1"):
+            self._send(b"cross-site", "text/plain", 403)
+            return False
+        token = (self.headers.get("X-Deck-Token")
+                 or ((q or {}).get("t") or [""])[0])
+        if not secrets.compare_digest(token, config.TOKEN):
+            self._send(b"bad token", "text/plain", 403)
+            return False
+        return True
 
     def _file(self, path, ctype):
         try:
@@ -153,23 +187,34 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/":
             card = templates.media_card() if cfg.get("media") and media.available() else ""
+            frame = photos.count(cfg["photos"]["folder"])
             pages = "".join(
-                f'<div class="grid{" on" if name == "main" else ""}" id="p-{name}">'
+                f'<div class="grid{" on" if name == "main" else ""}" '
+                f'id="p-{html.escape(name)}">'
                 f'{builder.page_tiles(cfg, name)}</div>'
                 for name in cfg["pages"])
+            if frame:
+                pages += templates.photo_page()
             self._send(templates.deck_page(cfg.get("title", "DECK"), pages, card,
-                                           list(cfg["pages"])).encode())
+                                           list(cfg["pages"]),
+                                           config.TOKEN,
+                                           cfg["photos"]["seconds"]).encode())
         elif path == "/state":
-            st = {"rev": config_rev(cfg), "on": tile_states(cfg)}
+            st = {"rev": config_rev(cfg), "on": tile_states(cfg),
+                  "photo": {"n": photos.count(cfg["photos"]["folder"]),
+                            "i": photos.index(),
+                            "name": photos.name(cfg["photos"]["folder"])}}
             if cfg.get("media") and media.available():
                 st["media"] = media.snapshot()
             self._json(st)
         elif path == "/act":
-            if not self._local():
+            if not self._allowed(q):
                 return
             name = (q.get("tile") or [""])[0]
             do = (q.get("do") or [""])[0]
-            if do in ("playpause", "next", "prev", "volup", "voldown"):
+            if do in ("photonext", "photoprev"):
+                photos.step(cfg["photos"]["folder"], 1 if do == "photonext" else -1)
+            elif do in ("playpause", "next", "prev", "volup", "voldown"):
                 perform({"action": do})
             elif ":" in name:
                 page, _, idx = name.partition(":")
@@ -187,6 +232,10 @@ class Handler(BaseHTTPRequestHandler):
             self._file(p, "image/png") if p else self._send(b"", "image/png", 404)
         elif path == "/font.ttf":
             self._file(config.FONT_PATH, "font/ttf")
+        elif path == "/photo.png":
+            img = photos.png(cfg["photos"]["folder"])
+            self._send(img, "image/png") if img else self._send(
+                b"", "image/png", 404)
         elif path == "/cover.png":
             png = media.cover_png()
             self._send(png, "image/png") if png else self._send(b"", "image/png", 404)
@@ -200,9 +249,10 @@ class Handler(BaseHTTPRequestHandler):
                         "background_color": config.SKIN["desk"],
                         "theme_color": config.SKIN["desk"]})
         elif path == "/build":
-            if not self._local():
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                self._send(b"local only", "text/plain", 403)
                 return
-            self._send(builder.builder_page(cfg).encode())
+            self._send(builder.builder_page(cfg, config.TOKEN).encode())
         elif path == "/api/config":
             self._json(cfg)
         elif path == "/api/icons":
@@ -211,9 +261,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(b"not found", "text/plain", 404)
 
     def do_POST(self):
-        if not self._local():
-            return
         url = urllib.parse.urlparse(self.path)
+        if not self._allowed(urllib.parse.parse_qs(url.query)):
+            return
         length = int(self.headers.get("Content-Length") or 0)
         if length > 1 << 20:
             return self._json({"ok": False, "error": "too large"}, 413)
@@ -265,7 +315,7 @@ def sampler():
 def main():
     config.ensure()
     threading.Thread(target=sampler, daemon=True).start()
-    with Server(("0.0.0.0", config.PORT), Handler) as httpd:
+    with Server((config.HOST, config.PORT), Handler) as httpd:
         print(f"deck on http://localhost:{config.PORT}  "
               f"builder on http://localhost:{config.PORT}/build")
         httpd.serve_forever()

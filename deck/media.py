@@ -121,7 +121,11 @@ def sample():
     lines = (out.split("\n") + [""] * 4)[:4]
     title, artist, rate, duration = (x.strip() for x in lines)
     if title in ("", "null"):
-        _state.update(title="", artist="", duration=0, live=False)
+        # Clearing the words but keeping the picture left the last video's
+        # cover hanging over an empty title and a 0:00 clock.
+        _state.update(title="", artist="", duration=0, live=False,
+                      cover_track="", cover_raw=b"", cover_png=b"",
+                      pos_value=0.0, pos_at=0.0)
         return
     try:
         dur = max(0, int(float(duration)))
@@ -150,7 +154,7 @@ def cover_png():
         return b""
     if not _state["cover_png"]:
         try:
-            from PIL import Image
+            from PIL import Image   # optional: no Pillow, no cover, still a panel
             im = Image.open(io.BytesIO(_state["cover_raw"])).convert("L")
             im.thumbnail((320, 180))
             buf = io.BytesIO()

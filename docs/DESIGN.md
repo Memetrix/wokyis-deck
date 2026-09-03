@@ -31,8 +31,8 @@ coloured glyphs lose against a white one every time.
 `-webkit-font-smoothing: none`. Antialiasing it turns it to mush; it must land
 on the pixel grid.
 
-Sizes in use: 24 px tile labels, 20 px track title, 18 px times, 16 px artist,
-15 px subtitles. Below 15 px the face stops being legible across a desk, which
+Sizes in use, at the default 16 px root: 24 px tile labels, 20 px track title,
+20 px times, 16 px artist and subtitles. Below 15 px the face stops being legible across a desk, which
 is the only reason those numbers are what they are.
 
 The face has no Cyrillic and no extended Latin. Text outside its range falls
@@ -43,7 +43,8 @@ alphabet they did not choose.
 ## Icons
 
 1-bit, white ink on transparency, drawn or converted at 512 px and displayed
-with `image-rendering: pixelated`. Never smoothed — a smooth icon beside this
+with `image-rendering: pixelated` and `object-fit: contain` — the art is cropped
+to its own bounding box, so forcing it into a square box would stretch it. Never smoothed — a smooth icon beside this
 typeface reads as a mistake.
 
 Icons are **silhouettes with the detail knocked out**, not outlines. That is
@@ -60,9 +61,11 @@ same panel at 960×540, 1280×720 and 1920×1080 is the same picture at three
 scales, which is what a small screen with a user-chosen display mode needs.
 
 
-- 7 px between tiles, 8 px of padding around the grid. One rhythm everywhere.
-- Tiles fill their row; the grid is `1fr` columns and `1fr` rows, so a panel of
-  four tiles and a panel of nine both look deliberate.
+- Half a rem between tiles and around the grid — 8 px at the default root. One
+  rhythm everywhere.
+- Tiles fill their row, and the column count follows the tile count (1, 2, 3 or
+  4), so a panel of one tile and a panel of nine both look deliberate instead of
+  leaving holes in a fixed three-column grid.
 - The window keeps its 26 px title bar with the striped pattern and the empty
   close box. It costs a little height and it is what makes the thing read as a
   Macintosh rather than as a web page.

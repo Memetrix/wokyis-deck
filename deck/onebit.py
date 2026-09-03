@@ -22,7 +22,8 @@ import subprocess
 import sys
 import tempfile
 
-from PIL import Image, ImageOps
+# Imported where it is used, not here: Pillow is needed to *convert* an icon,
+# and the panel itself must still start and draw on a Mac without it.
 
 GENERIC = ("/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/"
            "{}.icns")
@@ -58,8 +59,17 @@ def icns_for(path):
     return GENERIC.format("GenericDocumentIcon")
 
 
+def have_pillow():
+    try:
+        import PIL  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 def load_image(path):
     """Anything Finder can show: a bundle, a folder, or a plain image file."""
+    from PIL import Image
     path = os.path.abspath(os.path.expanduser(path))
     if os.path.isfile(path):
         try:
@@ -98,6 +108,7 @@ def otsu(hist):
 
 def to_1bit(im, mode="auto", level=None, invert=False):
     """Returns a hard black-on-white image at OUT x OUT."""
+    from PIL import Image, ImageOps
     # Transparency reads as background, not as black — an icon with a clear
     # corner would otherwise come out as a solid square.
     flat = Image.new("RGBA", im.size, (255, 255, 255, 255))
@@ -117,6 +128,7 @@ def to_1bit(im, mode="auto", level=None, invert=False):
 def ink(bw, colour):
     """Black art on white becomes coloured ink on transparency: the panel draws
     the icon on its own background, so the white field has to go."""
+    from PIL import Image
     mask = bw.point(lambda v: 255 if v < 128 else 0)
     box = mask.getbbox()
     if box:
@@ -131,6 +143,9 @@ def ink(bw, colour):
 
 def convert(src, out_dir, name, mode="auto", level=None, invert=False):
     """Writes <name>.png (white ink, what the panel uses)."""
+    if not have_pillow():
+        raise ValueError("Pillow is not installed, so icons cannot be converted. "
+                         "Run: /usr/bin/python3 -m pip install --user pillow")
     os.makedirs(out_dir, exist_ok=True)
     bw = to_1bit(load_image(src), mode=mode, level=level, invert=invert)
     dst = os.path.join(out_dir, name + ".png")

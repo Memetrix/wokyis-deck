@@ -1,3 +1,4 @@
+import json
 """The panel and the builder, as markup.
 
 CSS is built with f-strings so the palette can flow in; the scripts are plain
@@ -32,7 +33,7 @@ CSS = f"""
          background:{SKIN['face']}; flex:none; }}
  .name {{ background:{SKIN['face']}; padding:0 .5rem; font-size:1rem; }}
  .body {{ flex:1; display:flex; gap:.5rem; padding:.5rem; min-height:0; }}
- .grid {{ flex:1; display:none; grid-template-columns:repeat(3,1fr);
+ .grid {{ flex:1; display:none; grid-template-columns:repeat(var(--cols,3),1fr);
           grid-auto-rows:1fr; gap:.5rem; min-width:0; }}
  .grid.on {{ display:grid; }}
  .key {{ background:{SKIN['face']}; border:2px solid {SKIN['ink']};
@@ -48,10 +49,23 @@ CSS = f"""
  .key.on {{ background:{SKIN['ink']}; color:{SKIN['desk']}; }}
  .key.on .ico {{ filter:invert(1); }}
  /* Nearest neighbour: these are pixel art and must not be smoothed. */
+ /* The shipped icons are cropped to their art, so they are not square;
+    stretching them to a square box contradicts the whole pixel-grid idea. */
  .ico {{ width:3rem; height:3rem; flex:none; image-rendering:pixelated;
-         display:block; }}
+         object-fit:contain; display:block; }}
  .wl {{ text-align:left; line-height:1.05; min-width:0; }}
  .sub {{ display:block; font-size:1rem; opacity:.75; font-style:normal; }}
+ /* A panel with no tiles used to be a bare frame with no clue what to do. */
+ /* The photo page is the picture, edge to edge; everything else steps aside. */
+ .grid.photos.on {{ display:block; position:relative; }}
+ .grid.photos img {{ width:100%; height:100%; object-fit:contain;
+                     image-rendering:pixelated; display:block;
+                     background:{SKIN['desk']}; cursor:pointer; }}
+ .photoback {{ position:absolute; left:.5rem; bottom:.5rem; width:4rem;
+               height:2.5rem; padding:0; }}
+ .empty {{ grid-column:1/-1; display:flex; align-items:center;
+           justify-content:center; text-align:center; font-size:1.25rem;
+           line-height:1.6; opacity:.75; padding:2rem; }}
 
  /* The media card, when there is something to play. */
  /* Sized for 1280x720 — the M5's own panel — and still right at 960x540. */
@@ -104,6 +118,13 @@ CSS = f"""
    background:{SKIN['ink']};
    clip-path:polygon(0 50%, 45% 0, 45% 40%, 100% 0, 100% 100%, 45% 60%, 45% 100%); }}
  .tri.fwd {{ transform:scaleX(-1); }}
+ /* Pause is two bars; the button used to show play even while playing. */
+ .tri.pause {{ width:1.5rem; height:2rem; background:{SKIN['ink']};
+               clip-path:polygon(0 0,35% 0,35% 100%,0 100%,
+                                 65% 100%,65% 0,100% 0,100% 100%,65% 100%,
+                                 35% 100%); }}
+ .tri.pause {{ background:linear-gradient(to right,
+     {SKIN['ink']} 0 35%, transparent 35% 65%, {SKIN['ink']} 65% 100%); }}
  .key:active .tri, .key.hit .tri {{ filter:invert(1); }}
 """
 
@@ -123,12 +144,31 @@ function fitType() {
 fitType();
 window.addEventListener('resize', fitType);
 
+// Three columns suit 6, 9 and 12 tiles and make 1, 4, 5 or 7 look broken, so
+// the count picks the shape instead.
+function columns(n) {
+  if (n <= 1) return 1;
+  if (n <= 4) return 2;
+  if (n <= 12) return 3;
+  return 4;
+}
+
+function layoutGrids() {
+  document.querySelectorAll('.grid').forEach(function (g) {
+    g.style.setProperty('--cols', columns(g.querySelectorAll('.key').length));
+  });
+}
+
 function show(page) {
+  // A tile pointing at a page that is not there used to hide every grid and
+  // leave a blank window with no way back — a reload was the only exit.
+  if (!document.getElementById('p-' + page)) page = 'main';
   document.querySelectorAll('.grid').forEach(function (g) {
     g.classList.toggle('on', g.id === 'p-' + page);
   });
   var t = document.getElementById('title');
   if (t) t.textContent = page === 'main' ? DECK_TITLE : page.toUpperCase();
+  photoTick(page === 'photos');
 }
 
 function mmss(t) {
@@ -185,6 +225,11 @@ function paint(st) {
     bars.forEach(function (b, i) {
       b.classList.toggle('on', i < (m.vol || 0) / 100 * bars.length);
     });
+    var pp = document.getElementById('pp');
+    if (pp) {
+      var glyph = pp.querySelector('.tri');
+      if (glyph) glyph.className = 'tri ' + (m.playing ? 'pause' : 'play');
+    }
     var cover = document.getElementById('cover');
     if (cover && m.cover !== lastCover) {
       lastCover = m.cover;
@@ -213,11 +258,37 @@ function sync() {
 function press(el, url, after) {
   el.classList.add('hit');
   setTimeout(function () { el.classList.remove('hit'); }, 220);
-  fetch(url).then(function () { setTimeout(sync, after || 400); })
+  fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 't=' +
+        encodeURIComponent(TOKEN))
+    .then(function () { setTimeout(sync, after || 400); })
             .catch(function () {});
 }
 
+// The frame advances on its own and on a tap; stepping goes through the server
+// so that the picture the panel shows and the one it will show next agree.
+var photoTimer = null;
+
+function photoStep(delta) {
+  var img = document.getElementById('photo');
+  if (!img) return;
+  fetch('/act?do=' + (delta < 0 ? 'photoprev' : 'photonext') +
+        '&t=' + encodeURIComponent(TOKEN))
+    .then(function () { img.src = '/photo.png?t=' + Date.now(); })
+    .catch(function () {});
+}
+
+function photoTick(on) {
+  if (photoTimer) { clearInterval(photoTimer); photoTimer = null; }
+  if (on) photoTimer = setInterval(function () { photoStep(1); },
+                                   Math.max(5, PHOTO_EVERY) * 1000);
+}
+
 function bind() {
+  var pimg = document.getElementById('photo');
+  if (pimg && !pimg.dataset.bound) {
+    pimg.dataset.bound = '1';
+    pimg.addEventListener('click', function () { photoStep(1); });
+  }
   document.querySelectorAll('.key[data-t]').forEach(function (k) {
     if (k.dataset.bound) return;
     k.dataset.bound = '1';
@@ -243,26 +314,44 @@ function bind() {
   }
 }
 
+layoutGrids();
 bind();
 sync();
 setInterval(sync, 2000);
 """
 
 
-def deck_page(title, pages_html, card_html, page_names):
-    nav = ""
+def jstr(value):
+    """A JSON string safe to sit inside a <script>: json.dumps leaves "</script>"
+    intact, and that closes the tag — everything after it becomes markup."""
+    return json.dumps(value).replace("</", "<\\/")
+
+
+def photo_page():
+    """A frame is one picture and nothing else: no border, no label, no chrome.
+    Tapping it moves on; the arrow in the corner is the way back."""
+    return ('<div class="grid photos" id="p-photos">'
+            '<img id="photo" src="/photo.png" alt="">'
+            '<button class="key photoback" data-page="main">'
+            '<span class="tri back"></span></button>'
+            '</div>')
+
+
+def deck_page(title, pages_html, card_html, page_names, token="", photo_every=20):
+    import html as _html
+    safe = _html.escape(title)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="{SKIN['desk']}">
-<title>{title}</title><style>{CSS}</style></head><body>
+<title>{safe}</title><style>{CSS}</style></head><body>
  <div class="win">
    <div class="bar"><div class="box"></div>
-     <div class="name" id="title">{title}</div></div>
+     <div class="name" id="title">{safe}</div></div>
    <div class="body">{card_html}{pages_html}</div>
  </div>
-<script>var DECK_TITLE = {title!r};{SCRIPT}</script>
+<script>var DECK_TITLE = {jstr(title)}; var TOKEN = {jstr(token)};var PHOTO_EVERY = {photo_every};{SCRIPT}</script>
 </body></html>"""
 
 
@@ -279,7 +368,7 @@ def media_card():
        <div class="cells" id="prog">{CELLS}</div>
        <div class="trans">
          <button class="key" data-x="prev"><span class="tri back"></span></button>
-         <button class="key play" data-x="playpause"><span class="tri play"></span></button>
+         <button class="key play" data-x="playpause" id="pp"><span class="tri play"></span></button>
          <button class="key" data-x="next"><span class="tri fwd"></span></button>
        </div>
      </div>
