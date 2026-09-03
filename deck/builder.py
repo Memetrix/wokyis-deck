@@ -178,8 +178,13 @@ BUILDER_CSS = f"""
  .tab.on {{ background:{SKIN['ink']}; color:{SKIN['desk']}; }}
  iframe {{ width:960px; height:540px; border:0; background:{SKIN['desk']};
            transform-origin:top left; }}
- .preview {{ width:480px; height:270px; overflow:hidden; flex:none; }}
- .preview iframe {{ transform:scale(.5); }}
+ /* The panel at half size. The box is sized to what the scaled frame actually
+    occupies, or the bottom row is cut off — which is exactly the row a person
+    checks a layout by. */
+ .preview {{ width:482px; height:272px; padding:0; overflow:hidden;
+             flex:none; border-radius:0; }}
+ .preview iframe {{ width:960px; height:540px; border:0; display:block;
+                    transform:scale(.5); transform-origin:0 0; }}
  .note {{ opacity:.55; margin-top:8px; font-size:12px; }}
 """
 
