@@ -7,9 +7,10 @@ instructions from outside.
 
 ![The panel](docs/screenshots/panel.png)
 
-It was built for a 960×540 desk screen driven by the Mac's own mouse and
-keyboard, which is why everything on it is a target big enough to hit without
-aiming — no sliders, no drop-downs, no small hit areas.
+It is built for the Wokyis M5's 1280×720 screen — and scales to other sizes —
+driven by the Mac's own mouse and keyboard, which is why everything on it is a
+target big enough to hit without aiming: no sliders, no drop-downs, no small
+hit areas.
 
 ---
 
@@ -25,15 +26,15 @@ agent and your panel all live in your own home folder. `./uninstall.sh` removes
 all of it; add `--all` to delete the panel you built as well.
 
 Requirements: macOS 12 or newer and its built-in Python 3, plus **Pillow**
-(`python3 -m pip install --user pillow`) for the icon converter. Two optional
-tools unlock two optional features:
+(`python3 -m pip install --user pillow`) for the icon converter. The media card
+works out of the box — the small tool it relies on, `nowplaying-cli`, ships
+inside the package. One optional tool unlocks one optional feature:
 
 | tool | what it adds | install |
 | --- | --- | --- |
-| `nowplaying-cli` | the media card: cover, title, position, transport | `brew install nowplaying-cli` |
 | `blueutil` | the *Connect a Bluetooth device* action | `brew install blueutil` |
 
-Without them the panel simply does not offer those things.
+Without it the panel simply does not offer that tile.
 
 ### Putting it on the small screen
 
@@ -79,8 +80,14 @@ no hidden state.
 | Lock the screen | — | blanks the display; locks if your Mac locks immediately |
 | Toggle Do Not Disturb | two Shortcuts | see below |
 | Connect a Bluetooth device | an address, `blueutil` | e.g. earbuds: `2c-76-00-e4-84-4f` |
-| Play / pause, next, previous | `nowplaying-cli` | works with any player, browsers included |
+| Play / pause, next, previous | — | any player, browsers included; on a lone video ⏪ ⏩ skip 10 s — see below |
 | Volume up / down | — | real system volume, in steps of six — see below |
+
+**Back and forward** mean two things depending on what is playing. In a music
+app or a playlist they are the previous and next track. On a lone video — most
+of YouTube — there is no next track, so the same buttons skip ten seconds back
+or forward, which is what those glyphs mean on a video. The panel tries the
+track command first and only falls back to the skip when nothing moved.
 
 **Volume** moves the real system volume, and the panel always shows what the
 system reports rather than what it last asked for. Note that some Bluetooth

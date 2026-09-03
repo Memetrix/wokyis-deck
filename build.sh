@@ -17,6 +17,14 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$HERE/deck"   "$APP/Contents/Resources/"
 cp -R "$HERE/assets" "$APP/Contents/Resources/"
 find "$APP/Contents/Resources" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+# A zip downloaded from the internet leaves everything inside it quarantined,
+# and macOS refuses to run a quarantined binary or load a quarantined dylib.
+# The bundled media tool is both, so the whole tree is cleared.
+xattr -r -d com.apple.quarantine "$APP/Contents/Resources/assets/nowplaying" 2>/dev/null || true
+# Until the app is signed and notarised this is the workaround; a signed build
+# would not need it. If macOS still refuses the tool, run the line above once
+# by hand from Terminal.
+chmod +x "$APP/Contents/Resources/assets/nowplaying/bin/nowplaying-cli"
 
 cat > "$APP/Contents/MacOS/$NAME" <<'LAUNCHER'
 #!/bin/bash

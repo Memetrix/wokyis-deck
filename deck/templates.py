@@ -53,7 +53,9 @@ CSS = f"""
  .sub {{ display:block; font-size:15px; opacity:.75; font-style:normal; }}
 
  /* The media card, when there is something to play. */
- .col {{ width:344px; flex:none; display:flex; flex-direction:column; gap:7px; }}
+ /* Sized for 1280x720 — the M5's own panel — and still right at 960x540. */
+ .col {{ width:30vw; min-width:344px; max-width:420px; flex:none;
+         display:flex; flex-direction:column; gap:7px; }}
  .card {{ flex:1; min-height:0; background:{SKIN['face']};
           border:2px solid {SKIN['ink']}; border-radius:6px;
           box-shadow:3px 3px 0 {SKIN['shadow']}; padding:8px; display:flex;

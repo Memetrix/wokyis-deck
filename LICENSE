@@ -25,3 +25,8 @@ SOFTWARE.
 The typeface in assets/font/chikarego2.ttf is ChiKareGo2 by Giles Booth,
 used under the Creative Commons Attribution licence (CC-BY). It is not
 covered by the MIT licence above.
+
+---
+
+assets/nowplaying/ is nowplaying-cli by Kirtan Shah, bundled unmodified
+under its own MIT licence (https://github.com/kirtan-shah/nowplaying-cli).

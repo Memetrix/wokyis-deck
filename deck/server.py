@@ -253,8 +253,7 @@ def sampler():
         try:
             if media.available():
                 media.sample()
-                if tick % 5 == 0:
-                    media.sample_position()
+                media.sample_position()
                 if tick % 3 == 0:
                     media.sample_volume()
         except Exception:

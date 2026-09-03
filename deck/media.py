@@ -6,12 +6,22 @@ card and becomes a grid of tiles. Nothing else in the product depends on it.
 
 import base64
 import io
+import os
 import re
 import shutil
 import subprocess
 import time
 
-CLI = shutil.which("nowplaying-cli") or "/opt/homebrew/bin/nowplaying-cli"
+# The bundled copy comes first: a product cannot ask its users to install
+# Homebrew before the media card works. It is not one file: recent macOS lets
+# only Apple's own perl at MediaRemote, so the tool ships a perl script and a
+# small dylib and finds them *relative to its own path* — copy the binary alone
+# and it silently answers null for everything. The whole layout travels.
+_BUNDLED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                        "assets", "nowplaying", "bin", "nowplaying-cli")
+CLI = (_BUNDLED if os.access(_BUNDLED, os.X_OK)
+       else shutil.which("nowplaying-cli") or "/opt/homebrew/bin/nowplaying-cli")
+SEEK_STEP = 10
 
 _state = {
     "title": "", "artist": "", "duration": 0, "live": False,
@@ -24,8 +34,7 @@ _state = {
 
 
 def available():
-    return bool(shutil.which("nowplaying-cli")) or bool(
-        subprocess.run(["test", "-x", CLI]).returncode == 0)
+    return os.access(CLI, os.X_OK)
 
 
 def _run(args, timeout=8):
@@ -36,9 +45,39 @@ def _run(args, timeout=8):
         return ""
 
 
+def published():
+    """Title and position exactly as the player last published them."""
+    raw = _run(["get-raw"], timeout=12)
+    t = re.search(r'Title" : "([^"]*)"', raw)
+    e = re.search(r'ElapsedTime" : ([0-9.]+)', raw)
+    return (t.group(1) if t else ""), (float(e.group(1)) if e else -1.0)
+
+
 def transport(what):
-    subprocess.Popen([CLI, {"playpause": "togglePlayPause",
-                            "next": "next", "prev": "previous"}[what]])
+    """Back and forward mean two different things depending on what is playing.
+    In a music app or a playlist they are the previous and next track; on a lone
+    video there is no next track, and what the glyphs mean on a video is a skip
+    of ten seconds — YouTube's own J and L. So the track command goes first, and
+    if neither the title nor the published position moved, this is a lone video
+    and the press becomes a seek. The seek is aimed at the position the panel is
+    showing, so screen and action agree; the seek itself makes the player publish
+    a fresh position, which re-anchors the display exactly."""
+    if what == "playpause":
+        subprocess.Popen([CLI, "togglePlayPause"])
+        return
+    t0, e0 = published()
+    _run(["next" if what == "next" else "previous"], timeout=6)
+    time.sleep(1.2)
+    t1, e1 = published()
+    if t1 != t0 or abs(e1 - e0) > 1.5:
+        _state["pos_value"], _state["pos_at"] = 0.0, 0.0
+        sample_position()
+        return
+    target = max(0, position() + (SEEK_STEP if what == "next" else -SEEK_STEP))
+    _run(["seek", str(int(target))], timeout=6)
+    time.sleep(0.4)
+    _state["pos_value"], _state["pos_at"] = 0.0, 0.0
+    sample_position()
 
 
 def volume():
