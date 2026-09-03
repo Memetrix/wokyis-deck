@@ -90,11 +90,23 @@ def ensure():
 
 
 def load():
+    """Never raises and never returns a shape the rest of the code can trip on.
+    A file that cannot be read is kept, not overwritten: it may be the only copy
+    of a panel someone spent an evening on."""
     try:
         with open(CONFIG_PATH) as fh:
             cfg = json.load(fh)
-    except (OSError, ValueError):
-        return dict(DEFAULT_CONFIG)
+    except OSError:
+        return suggested()
+    except ValueError:
+        broken = CONFIG_PATH + ".broken"
+        try:
+            shutil.copy(CONFIG_PATH, broken)
+        except OSError:
+            pass
+        return suggested()
+    if not isinstance(cfg, dict):
+        return suggested()
     cfg.setdefault("title", "DECK")
     cfg.setdefault("media", True)
     cfg.setdefault("pages", {})

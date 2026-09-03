@@ -40,13 +40,24 @@ if /usr/bin/curl -sf -m 2 -o /dev/null "http://localhost:$PORT/state"; then
   exit 0
 fi
 
-/usr/bin/python3 -m deck >"$HOME/Library/Logs/WokyisDeck.log" 2>&1 &
+LOG="$HOME/Library/Logs/WokyisDeck.log"
+/usr/bin/python3 -m deck >"$LOG" 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 1 40); do
   /usr/bin/curl -sf -m 1 -o /dev/null "http://localhost:$PORT/state" && break
   sleep 0.25
 done
+
+# Failing silently and opening a browser on a dead address is the worst way to
+# tell someone something went wrong, so say it in the one place they will see.
+if ! /usr/bin/curl -sf -m 1 -o /dev/null "http://localhost:$PORT/state"; then
+  WHY="$(/usr/bin/tail -n 3 "$LOG" 2>/dev/null | /usr/bin/tr '\n' ' ')"
+  /usr/bin/osascript -e "display alert \"Deck could not start\" message \"$WHY
+
+The full log is at ~/Library/Logs/WokyisDeck.log\" as critical" >/dev/null 2>&1
+  exit 1
+fi
 /usr/bin/open "http://localhost:$PORT/"
 wait $SERVER
 LAUNCHER

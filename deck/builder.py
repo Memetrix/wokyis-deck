@@ -360,6 +360,11 @@ function setupDrop() {
       }).then(function (r) { return r.json(); })
         .then(function (d) {
           if (d.ok) cfg.pages[page].push(d.tile);
+          else alert('Could not add that: ' + (d.error || 'unknown error'));
+          if (--left === 0) save(draw);
+        })
+        .catch(function (e) {
+          alert('Could not add that: ' + e);
           if (--left === 0) save(draw);
         });
     });

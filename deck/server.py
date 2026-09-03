@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import socketserver
 import subprocess
 import threading
@@ -264,28 +265,37 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if not self._allowed(urllib.parse.parse_qs(url.query)):
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > 1 << 20:
-            return self._json({"ok": False, "error": "too large"}, 413)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._json({"ok": False, "error": "bad length"}, 400)
+        if length < 0 or length > 1 << 20:
+            return self._json({"ok": False, "error": "bad length"}, 413)
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             return self._json({"ok": False, "error": "bad json"}, 400)
+        if not isinstance(body, dict):
+            return self._json({"ok": False, "error": "expected an object"}, 400)
 
-        if url.path == "/api/config":
-            try:
+        # Every failure answers; a dropped connection leaves the builder
+        # waiting on a promise that never settles, with nothing on screen.
+        try:
+            if url.path == "/api/config":
                 config.save(builder.clean(body))
-            except ValueError as err:
-                return self._json({"ok": False, "error": str(err)}, 400)
-            self._json({"ok": True})
-        elif url.path == "/api/add":
-            try:
+                self._json({"ok": True})
+            elif url.path == "/api/add":
+                path = body.get("path")
+                if not isinstance(path, str):
+                    raise ValueError("path must be a string")
                 self._json({"ok": True, "tile": builder.tile_from_path(
-                    body.get("path") or "", body.get("page") or "main")})
-            except ValueError as err:
-                self._json({"ok": False, "error": str(err)}, 400)
-        else:
-            self._json({"ok": False, "error": "not found"}, 404)
+                    path, str(body.get("page") or "main"))})
+            else:
+                self._json({"ok": False, "error": "not found"}, 404)
+        except ValueError as err:
+            self._json({"ok": False, "error": str(err)}, 400)
+        except Exception as err:
+            self._json({"ok": False, "error": f"{type(err).__name__}: {err}"}, 500)
 
 
 class Server(socketserver.ThreadingTCPServer):
@@ -314,6 +324,16 @@ def sampler():
 
 def main():
     config.ensure()
+    # Someone already serving the panel is not an error worth a crash loop:
+    # launchd would restart this every few seconds forever.
+    probe = socket.socket()
+    try:
+        probe.settimeout(1)
+        if probe.connect_ex((config.HOST, config.PORT)) == 0:
+            print(f"deck already running on {config.HOST}:{config.PORT}")
+            return
+    finally:
+        probe.close()
     threading.Thread(target=sampler, daemon=True).start()
     with Server((config.HOST, config.PORT), Handler) as httpd:
         print(f"deck on http://localhost:{config.PORT}  "
