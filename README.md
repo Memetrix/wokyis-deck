@@ -71,11 +71,21 @@ Music, your Downloads folder, the photo frame, screenshot, Do Not Disturb, lock
 and the builder — and anything that is not installed is left out, so no tile is
 dead. Change it, or throw it away and build your own.
 
-**Drag an application or a folder out of Finder and drop it on the builder.**
-Its icon is pulled out of the bundle and reduced to one bit on the spot, and it
-becomes a tile. Drag tiles to reorder them, rename them in place, change what
-they do, remove them with the ✕. Add pages with **+ page** and give a tile the
-*Go to page* action to reach them.
+**Add an app or a folder with the two buttons, or drag one out of Finder.**
+Dragging only carries the path in Safari — every other browser hides it from the
+page on purpose — so **Choose app or file…** and **Choose folder…** open macOS's
+own picker and work anywhere. Either way the icon comes out of the bundle and is
+reduced to one bit on the spot.
+
+Drag tiles to reorder them, rename them in place, change what they do, remove
+them with the ✕ and put one back with **Undo remove**. Add pages with **+ page**
+and give a tile the *Go to page* action to reach them.
+
+**For an icon, try a system glyph first.** Type part of a name into a tile's *SF
+Symbol* box — `moon`, `headphones`, `gamecontroller.fill` — and press Enter. The
+eight thousand symbols macOS draws its own interface with are already monochrome
+line art, so they come through the converter almost untouched and look like they
+were made for this screen. No download, no developer tools.
 
 Everything you assemble is one file:
 
@@ -97,8 +107,8 @@ no hidden state.
 | Go to page | a page name | how multi-page panels are navigated |
 | Back to the main page | — | |
 | Screenshot | Accessibility | sends the system shortcut, so the capture stays the OS's own |
-| Lock the screen | — | blanks the display; locks if your Mac locks immediately |
-| Toggle Do Not Disturb | two Shortcuts | see below |
+| Lock the screen | Accessibility | goes to the login window; without the grant it sleeps the display and says so |
+| Toggle Do Not Disturb | two Shortcuts | offered on first press — see below |
 | Connect a Bluetooth device | an address, `blueutil` | e.g. earbuds: `2c-76-00-e4-84-4f` |
 | Play / pause, next, previous | — | any player, browsers included; on a lone video ⏪ ⏩ skip 10 s — see below |
 | Volume up / down | — | real system volume, in steps of six — see below |
@@ -129,12 +139,20 @@ output behave normally.
 A tile whose state the machine actually knows — Do Not Disturb, a Bluetooth
 device — stays pressed in while that state holds.
 
-**Do Not Disturb** has no public API on macOS and no command-line switch. Make
-two Shortcuts once, named exactly `Focus On` and `Focus Off`: *new shortcut →
-Set Focus → Do Not Disturb → On* (and *Off*). The tile runs whichever one is the
-opposite of what it reads. It reads the state from Control Center's own
-preference, which reveals its Focus menu-bar item exactly while a Focus is
-active.
+**When a tile cannot do its job it says so** on the panel itself, in one line
+across the bottom: a missing permission and where to grant it, a target that is
+no longer on the Mac, a tool that is not installed. Nothing fails silently.
+
+**Do Not Disturb** has no public API on macOS and no command-line switch, so it
+goes through Shortcuts. The deck ships the two it needs — press the tile once
+and Shortcuts offers to add `Deck Focus On` and `Deck Focus Off`; approve them
+and press again. Nothing is installed behind your back, and a pair you made
+yourself called `Focus On` and `Focus Off` is used instead if you have one.
+
+The tile reads the state from Control Center's own preference, which reveals the
+Focus menu-bar item exactly while a Focus is active. macOS takes about ten
+seconds to write that out, so after your own press the tile shows what it asked
+for until the system agrees.
 
 ---
 
@@ -144,6 +162,8 @@ The same converter the builder uses is also a command-line tool:
 
 ```sh
 python3 -m deck.onebit /Applications/Safari.app --name safari
+python3 -m deck.onebit --symbol moon.fill --name quiet
+python3 -m deck.onebit --list-symbols headphone
 python3 -m deck.onebit ~/Pictures/logo.png --name logo --mode dither
 python3 -m deck.onebit ~/Documents --name docs --invert
 ```
@@ -152,20 +172,35 @@ It writes into `~/Library/Application Support/WokyisDeck/icons/`, which takes
 precedence over what ships in `assets/icons` — so replacing any built-in icon is
 a matter of writing a file with the same name.
 
-It works on `.app` bundles, folders, and ordinary image files. Given a bundle it
-finds the `.icns` the Finder would show; given a folder or an unknown file it
-falls back to the system's generic icon.
+It works on SF Symbols, `.app` bundles, folders, and ordinary image files. Given
+a bundle it finds the `.icns` the Finder would show; given a folder or an unknown
+file it falls back to the system's generic icon. If the deck already ships an
+icon under the name a source would get, that one is used and nothing is
+converted — hand-drawn art beats a machine trace, and overwriting it would change
+every tile already using it.
 
-**Why it looks the way it does.** App icons are glossy, rounded and full of
-gradients; the panel is white ink on grey and nothing else. Thresholding a
-colourful icon directly gives mush, so the picture is shrunk to 64 px *first* —
-which averages the gradients away — then contrast-stretched, then split with
-Otsu's method so no threshold has to be tuned by hand, and finally grown back
-with nearest-neighbour so the pixels stay square. Transparency is treated as
-background, or an icon with a clear corner would come out a solid block.
+**Why it looks the way it does.** The panel is white ink on grey and nothing
+else, and different sources need different treatment:
 
-`--mode dither` uses Floyd–Steinberg instead of a hard split, which suits
-photographs. `--invert` is for artwork that is light on a dark field.
+- **An app icon is a filled coloured tile.** Its silhouette carries no
+  information at all, so thresholding one gives a white blob with a small hole
+  where the glyph was. These are traced to their **outline** instead: threshold
+  at 128 px, then subtract an eroded copy, which leaves the border of the tile
+  and the border of every shape punched out of it. The result is line art in the
+  same language as the icons that ship here.
+- **An SF Symbol or a picture you made** is already a shape worth keeping, so it
+  is kept **solid**: shrunk to 64 px first — which averages any gradient away —
+  contrast-stretched, split with Otsu's method so no threshold has to be tuned by
+  hand, and grown back with nearest-neighbour so the pixels stay square.
+- Transparency is treated as background throughout, or an icon with a clear
+  corner would come out a solid block.
+
+`--mode dither` uses Floyd–Steinberg instead of a hard split. It is right for a
+source that is really a photograph, and wrong for almost everything else: at the
+size a tile actually draws, error diffusion turns a glyph into grey speckle. That
+is why the photo frame and the album covers dither and the icons do not. The ◐
+button in the builder redoes one icon that way if you want it. `--invert` is for
+artwork that is light on a dark field.
 
 ---
 
@@ -179,7 +214,7 @@ deck/onebit.py      the icon converter, shared by the builder and the CLI
 deck/media.py       what is playing, and the cover art
 deck/photos.py      the photo frame
 deck/templates.py   the panel's markup, styles and script
-assets/             the shipped icons and the font
+assets/             the shipped icons, the font, the two Focus shortcuts
 build.sh            builds Deck.app
 install.sh          installs it and the login agent
 docs/DESIGN.md      the visual language, and the constraints behind it

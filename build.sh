@@ -81,16 +81,64 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-# An icon, built from the panel's own artwork with the tool that ships with it.
-ICON_SRC="$HERE/assets/icons/build.png"
-if [ -f "$ICON_SRC" ]; then
+# An icon: the panel's own window, drawn with the same shapes the CSS draws —
+# dark face, white border, hatched title bar, a grid of keys. The tile artwork
+# could not be used directly: it is white ink on transparency, which is right
+# on the panel and invisible in Finder.
+if /usr/bin/python3 -c 'import PIL' 2>/dev/null; then
   ICONSET="$(mktemp -d)/appicon.iconset"
   mkdir -p "$ICONSET"
-  for sz in 16 32 64 128 256 512; do
-    sips -s format png -z $sz $sz "$ICON_SRC" \
-         --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null 2>&1 || true
-  done
-  iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/appicon.icns" 2>/dev/null || true
+  ICONSET="$ICONSET" /usr/bin/python3 - <<'PYICON'
+import os
+from PIL import Image, ImageDraw
+
+# The panel's own palette, and its shape: a window bar over a grid of keys.
+# The tile is solid and the art is solid white, because an outlined mark turns
+# to mush at 16 px and a white outline disappears on a white background.
+DESK, INK = (44, 42, 42, 255), (255, 255, 255, 255)
+
+
+def render(px):
+    s = px / 512.0
+    def u(v, lo=1):
+        return max(lo, round(v * s))
+    im = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    pad = u(38)
+    d.rounded_rectangle([pad, pad, px - pad - 1, px - pad - 1],
+                        radius=u(112), fill=DESK)
+
+    # Three columns are right everywhere except the smallest slot, where the
+    # keys would land on one or two pixels each and read as noise.
+    cols, rows = (3, 2) if px > 32 else (2, 2)
+    m = u(104)
+    left, right = m, px - m - 1
+    bar_h = u(46, 2)
+    d.rectangle([left, m, right, m + bar_h - 1], fill=INK)
+
+    top, bottom = m + bar_h + u(44, 3), px - m - 1
+    gap = u(30, 2)
+    w = (right - left - gap * (cols - 1)) / cols
+    h = (bottom - top - gap * (rows - 1)) / rows
+    r = u(14)
+    for row in range(rows):
+        for col in range(cols):
+            x, y = left + col * (w + gap), top + row * (h + gap)
+            d.rounded_rectangle([round(x), round(y),
+                                 round(x + w) - 1, round(y + h) - 1],
+                                radius=r, fill=INK)
+    return im
+
+
+out = os.environ["ICONSET"]
+for size in (16, 32, 128, 256, 512):
+    render(size).save(os.path.join(out, f"icon_{size}x{size}.png"))
+    render(size * 2).save(os.path.join(out, f"icon_{size}x{size}@2x.png"))
+PYICON
+  iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/appicon.icns" 2>/dev/null \
+    || echo "note: iconutil failed; the app will use the generic icon"
+else
+  echo "note: Pillow is missing, so the app gets the generic icon"
 fi
 
 echo "built $APP"

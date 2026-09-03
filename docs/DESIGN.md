@@ -47,8 +47,28 @@ with `image-rendering: pixelated` and `object-fit: contain` — the art is cropp
 to its own bounding box, so forcing it into a square box would stretch it. Never smoothed — a smooth icon beside this
 typeface reads as a mistake.
 
-Icons are **silhouettes with the detail knocked out**, not outlines. That is
-what survives being shrunk to 46 px on a panel seen from two feet away.
+Icons are **line art**: a stroke of one or two pixels, with the shape left open
+rather than filled. That is what survives being shrunk to 46 px on a panel seen
+from two feet away, and it is the one style that keeps a converted icon in the
+same family as a drawn one.
+
+It also decides how conversion works, because the three kinds of source are not
+alike:
+
+- **An app icon is a filled coloured tile.** Its silhouette says nothing — every
+  app is the same rounded square — so thresholding one gives a white blob. These
+  are traced to their outline: threshold at 128 px, subtract an eroded copy, keep
+  what is left. The border of the tile and the border of the glyph punched out of
+  it both survive, which is exactly the drawing a person would have made.
+- **An SF Symbol** is already a monochrome glyph designed for a screen. It is
+  kept as it is. macOS ships eight thousand of them and they are the best source
+  of icons on the machine — better than the app's own artwork, most of the time.
+- **A picture someone made** is their artwork and is left solid too.
+
+Dithering is deliberately *not* used here. Error diffusion is right for the photo
+frame and the album covers, where the grey is the content; on an icon drawn at
+86 px it turns a shape into speckle. The choice is offered per icon in the
+builder, and the default is a hard split.
 
 ## Layout
 

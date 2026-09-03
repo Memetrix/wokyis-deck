@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUNDLED = os.path.abspath(os.path.join(HERE, "..", "assets"))
 BUNDLED_ICONS = os.path.join(BUNDLED, "icons")
 FONT_PATH = os.path.join(BUNDLED, "font", "chikarego2.ttf")
+BUNDLED_SHORTCUTS = os.path.join(BUNDLED, "shortcuts")
 
 PORT = 8730
 # The panel is shown on a screen attached to this same Mac, so loopback is all
@@ -144,6 +145,25 @@ def icon_path(name):
         if p.startswith(os.path.realpath(folder) + os.sep) and os.path.exists(p):
             return p
     return None
+
+
+def bundled_icon(name):
+    """True when the deck already ships an icon under this name. Those were
+    drawn for this panel, so they beat anything converted on the spot — and
+    writing over one would quietly change every tile already using it."""
+    if not name or "/" in name or "\\" in name:
+        return False
+    return os.path.exists(os.path.join(BUNDLED_ICONS, name + ".png"))
+
+
+def free_icon_name(base):
+    """A name for a freshly converted icon that cannot shadow a bundled one."""
+    if not bundled_icon(base):
+        return base
+    for i in range(1, 100):
+        if not bundled_icon(f"{base}-{i}"):
+            return f"{base}-{i}"
+    return base + "-x"
 
 
 def icon_names():

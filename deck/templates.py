@@ -22,7 +22,8 @@ CSS = f"""
          font-family:"ChiKareGo2",Geneva,Monaco,sans-serif;
          -webkit-font-smoothing:none; font-synthesis:none;
          -webkit-user-select:none; user-select:none; }}
- .win {{ height:100%; background:{SKIN['face']}; border:2px solid {SKIN['ink']};
+ .win {{ height:100%; position:relative; background:{SKIN['face']};
+         border:2px solid {SKIN['ink']};
          box-shadow:4px 4px 0 {SKIN['shadow']}; display:flex;
          flex-direction:column; }}
  .bar {{ height:1.625rem; flex:none; border-bottom:2px solid {SKIN['ink']};
@@ -36,6 +37,14 @@ CSS = f"""
  .grid {{ flex:1; display:none; grid-template-columns:repeat(var(--cols,3),1fr);
           grid-auto-rows:1fr; gap:.5rem; min-width:0; }}
  .grid.on {{ display:grid; }}
+ /* A pressed tile that cannot do its job says why, here, and then goes away. */
+ .toast {{ position:absolute; left:.5rem; right:.5rem; bottom:.5rem;
+           background:{SKIN['ink']}; color:{SKIN['desk']};
+           border:2px solid {SKIN['desk']}; border-radius:6px;
+           padding:.375rem .5rem; font-size:.875rem; line-height:1.2;
+           text-align:center; opacity:0; pointer-events:none;
+           transition:opacity .15s; z-index:5; }}
+ .toast.on {{ opacity:1; }}
  .key {{ background:{SKIN['face']}; border:2px solid {SKIN['ink']};
          border-radius:6px; box-shadow:3px 3px 0 {SKIN['shadow']};
          color:{SKIN['ink']}; display:flex; align-items:center;
@@ -53,8 +62,13 @@ CSS = f"""
     stretching them to a square box contradicts the whole pixel-grid idea. */
  .ico {{ width:3rem; height:3rem; flex:none; image-rendering:pixelated;
          object-fit:contain; display:block; }}
- .wl {{ text-align:left; line-height:1.05; min-width:0; }}
- .sub {{ display:block; font-size:1rem; opacity:.75; font-style:normal; }}
+ /* A name longer than its tile has to end somewhere visible: without this it
+    simply runs under the border and the last letters are gone. */
+ .wl {{ text-align:left; line-height:1.05; min-width:0; overflow:hidden;
+        display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+        overflow-wrap:anywhere; }}
+ .sub {{ display:block; font-size:1rem; opacity:.75; font-style:normal;
+         white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
  /* A panel with no tiles used to be a bare frame with no clue what to do. */
  /* The photo page is the picture, edge to edge; everything else steps aside. */
  .grid.photos.on {{ display:block; position:relative; }}
@@ -255,13 +269,28 @@ function sync() {
     .catch(function () {});
 }
 
+var toastTimer = null;
+
+function toast(text) {
+  var t = document.getElementById('toast');
+  if (!t) return;
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove('on'); }, 4000);
+}
+
 function press(el, url, after) {
   el.classList.add('hit');
   setTimeout(function () { el.classList.remove('hit'); }, 220);
   fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 't=' +
         encodeURIComponent(TOKEN))
-    .then(function () { setTimeout(sync, after || 400); })
-            .catch(function () {});
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.note) toast(d.note);
+      setTimeout(sync, after || 400);
+    })
+    .catch(function () { setTimeout(sync, after || 400); });
 }
 
 // The frame advances on its own and on a tap; stepping goes through the server
@@ -350,6 +379,7 @@ def deck_page(title, pages_html, card_html, page_names, token="", photo_every=20
    <div class="bar"><div class="box"></div>
      <div class="name" id="title">{safe}</div></div>
    <div class="body">{card_html}{pages_html}</div>
+   <div class="toast" id="toast"></div>
  </div>
 <script>var DECK_TITLE = {jstr(title)}; var TOKEN = {jstr(token)};var PHOTO_EVERY = {photo_every};{SCRIPT}</script>
 </body></html>"""

@@ -22,7 +22,7 @@ import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler
 
-from . import builder, config, media, photos, templates
+from . import builder, config, media, onebit, photos, templates
 
 
 def sh(cmd, timeout=8):
@@ -36,11 +36,90 @@ def sh(cmd, timeout=8):
 
 # ── the verbs ────────────────────────────────────────────────────────────────
 
+# Control Center takes its time writing the preference out — about ten seconds
+# on a quiet Mac — so a tile that only read it would sit wrong long enough for
+# someone to press it again. When the deck is the one that toggled, it shows
+# what it asked for until the system agrees or the grace period runs out.
+_focus_hint = {"want": None, "until": 0.0}
+
+
 def focus_state():
     """macOS publishes no Focus API, but Control Center reveals its own menu-bar
     item exactly while a Focus is on, and that reveal is a preference."""
-    return sh('defaults read com.apple.controlcenter '
+    real = sh('defaults read com.apple.controlcenter '
               '"NSStatusItem VisibleCC FocusModes"') == "1"
+    want = _focus_hint["want"]
+    if want is None:
+        return real
+    if real == want or time.time() > _focus_hint["until"]:
+        _focus_hint["want"] = None
+        return real
+    return want
+
+
+# The two things a Mac will not let a script do without an explicit grant, and
+# the exact words it uses to refuse. A tile that needs one of these has to say
+# so: the alternative is a button that looks pressed and does nothing.
+DENIALS = (
+    ("assistive access", "Allow Accessibility in Settings > Privacy"),
+    ("-1719", "Allow Accessibility in Settings > Privacy"),
+    ("Not authorized to send Apple events", "Allow Automation in Settings > Privacy"),
+    ("-1743", "Allow Automation in Settings > Privacy"),
+)
+
+
+def system_events(body, timeout=10):
+    """Runs one System Events line. Returns "" when it worked, or a short note
+    naming the permission that is missing."""
+    try:
+        out = subprocess.run(
+            ["osascript", "-e", f'tell application "System Events" to {body}'],
+            capture_output=True, text=True, timeout=timeout)
+    except Exception as err:
+        return f"Could not run that: {type(err).__name__}"
+    if out.returncode == 0:
+        return ""
+    err = (out.stderr or "").strip()
+    for needle, note in DENIALS:
+        if needle in err:
+            return note
+    return err.splitlines()[-1][:90] if err else "That did not work"
+
+
+# ── Focus ────────────────────────────────────────────────────────────────────
+# Turning a Focus on is the one thing here with no command-line entry point at
+# all, so it goes through Shortcuts. Rather than ask people to build two
+# shortcuts by hand before the tile does anything, the deck ships them and
+# offers to install them the first time the tile is pressed.
+SHORTCUT_PAIRS = (("Deck Focus On", "Deck Focus Off"),
+                  ("Focus On", "Focus Off"))
+
+
+def focus_shortcuts():
+    """The first installed pair, or None. Cached: `shortcuts list` is slow and
+    this is consulted on every press."""
+    try:
+        have = set(subprocess.run(["shortcuts", "list"], capture_output=True,
+                                  text=True, timeout=15).stdout.splitlines())
+    except Exception:
+        return None
+    for pair in SHORTCUT_PAIRS:
+        if pair[0] in have and pair[1] in have:
+            return pair
+    return None
+
+
+def offer_focus_shortcuts():
+    """Hands the two signed shortcuts to the Shortcuts app, which asks the user
+    to add them. Nothing is installed behind anyone's back."""
+    folder = config.BUNDLED_SHORTCUTS
+    files = [os.path.join(folder, n + ".shortcut")
+             for n in SHORTCUT_PAIRS[0]]
+    if not all(os.path.exists(f) for f in files):
+        return "Add two shortcuts named Focus On and Focus Off"
+    subprocess.Popen(["open"] + files)
+    _cache.pop("shortcuts", None)
+    return "Add the two shortcuts, then press again"
 
 
 def bluetooth_connected(addr):
@@ -57,25 +136,44 @@ def bluetooth_connected(addr):
 
 
 def perform(tile):
+    """Returns "" when the action happened, or one short line for the panel to
+    show when it could not. A button that reports nothing is a button people
+    press twice."""
     action, target = tile.get("action"), tile.get("target") or ""
     if action == "open" and target:
-        subprocess.Popen(["open", os.path.expanduser(target)])
+        path = os.path.expanduser(target)
+        if not os.path.exists(path):
+            return "That is no longer on this Mac"
+        subprocess.Popen(["open", path])
     elif action == "shell" and target:
         subprocess.Popen(target, shell=True)
     elif action == "screenshot":
-        # Sending the system shortcut keeps the capture the OS's own, so this
-        # process needs no screen-recording grant of its own.
-        subprocess.Popen(["osascript", "-e",
-                          'tell application "System Events" to key code 21 '
-                          'using {command down, shift down, control down}'])
+        # Sending the system shortcut keeps the capture the OS's own — saved
+        # where the user set it, in the format they chose — so this process
+        # needs no screen-recording grant. It does need to send the keys.
+        return system_events("key code 21 using "
+                             "{command down, shift down, control down}")
     elif action == "lock":
-        subprocess.Popen(["pmset", "displaysleepnow"])
+        # Sleeping the display is not locking: on a Mac that does not ask for a
+        # password straight away it just goes dark. The keychain shortcut goes
+        # to the login window, and sleeping is only the fallback.
+        note = system_events('keystroke "q" using {command down, control down}')
+        if note:
+            subprocess.Popen(["pmset", "displaysleepnow"])
+            return note + " to lock; screen slept instead"
     elif action == "focus":
-        subprocess.Popen(["shortcuts", "run",
-                          "Focus " + ("Off" if focus_state() else "On")])
+        pair = _cached("shortcuts", focus_shortcuts, ttl=30)
+        if not pair:
+            return offer_focus_shortcuts()
+        on, off = pair
+        want = not focus_state()
+        subprocess.Popen(["shortcuts", "run", on if want else off])
+        _focus_hint.update(want=want, until=time.time() + 20)
+        _cache.pop("focus", None)
     elif action == "bluetooth" and config.BT_ADDR.match(target or ""):
-        if shutil.which("blueutil"):
-            subprocess.Popen(["blueutil", "--connect", target])
+        if not shutil.which("blueutil"):
+            return "Install blueutil: brew install blueutil"
+        subprocess.Popen(["blueutil", "--connect", target])
     elif action == "builder":
         subprocess.Popen(["open", f"http://localhost:{config.PORT}/build"])
     elif action in ("playpause", "next", "prev"):
@@ -90,6 +188,7 @@ def perform(tile):
         vol = max(0, min(100, media.volume() + (10 if action == "volup" else -10)))
         sh(f"osascript -e 'set volume output volume {vol}'")
         media.sample_volume()
+    return ""
 
 
 def tile_states(cfg):
@@ -201,6 +300,7 @@ class Handler(BaseHTTPRequestHandler):
                                            config.TOKEN,
                                            cfg["photos"]["seconds"]).encode())
         elif path == "/state":
+            _watching[0] = time.time()
             st = {"rev": config_rev(cfg), "on": tile_states(cfg),
                   "photo": {"n": photos.count(cfg["photos"]["folder"]),
                             "i": photos.index(),
@@ -213,20 +313,24 @@ class Handler(BaseHTTPRequestHandler):
                 return
             name = (q.get("tile") or [""])[0]
             do = (q.get("do") or [""])[0]
+            note = ""
             if do in ("photonext", "photoprev"):
                 photos.step(cfg["photos"]["folder"], 1 if do == "photonext" else -1)
             elif do in ("playpause", "next", "prev", "volup", "voldown"):
-                perform({"action": do})
+                note = perform({"action": do})
             elif ":" in name:
                 page, _, idx = name.partition(":")
                 tiles = cfg["pages"].get(page) or []
                 if idx.isdigit() and int(idx) < len(tiles):
-                    perform(tiles[int(idx)])
+                    try:
+                        note = perform(tiles[int(idx)])
+                    except Exception as err:
+                        note = f"{type(err).__name__}: {err}"[:90]
                 else:
                     return self._send(b"no such tile", "text/plain", 404)
             else:
                 return self._send(b"no such action", "text/plain", 404)
-            self._send(b"ok", "text/plain")
+            self._json({"ok": not note, "note": note or ""})
         elif path.startswith("/icon/") and path.endswith(".png"):
             name = urllib.parse.unquote(path[6:-4])
             p = config.icon_path(name)
@@ -254,10 +358,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(b"local only", "text/plain", 403)
                 return
             self._send(builder.builder_page(cfg, config.TOKEN).encode())
-        elif path == "/api/config":
-            self._json(cfg)
-        elif path == "/api/icons":
-            self._json({"icons": config.icon_names()})
+        elif path in ("/api/config", "/api/icons", "/api/symbols"):
+            # These answer a script, not a navigation, so they take the token
+            # like every other one. The config in particular holds paths and
+            # any shell line a tile carries.
+            if not self._allowed(q):
+                return
+            if path == "/api/config":
+                return self._json(cfg)
+            if path == "/api/icons":
+                return self._json({"icons": config.icon_names()})
+            # macOS ships eight thousand monochrome glyphs; they make far
+            # better panel icons than an app's own artwork, so the builder
+            # searches them by name.
+            q = (q.get("q") or [""])[0].strip().lower()
+            names = _cached("symbols", onebit.symbol_names, ttl=3600)
+            hits = [n for n in names if q in n][:80] if q else names[:80]
+            self._json({"symbols": hits, "total": len(names)})
         else:
             self._send(b"not found", "text/plain", 404)
 
@@ -282,14 +399,44 @@ class Handler(BaseHTTPRequestHandler):
         # waiting on a promise that never settles, with nothing on screen.
         try:
             if url.path == "/api/config":
-                config.save(builder.clean(body))
-                self._json({"ok": True})
+                dropped = []
+                config.save(builder.clean(body, dropped))
+                self._json({"ok": True, "dropped": dropped})
+            elif url.path == "/api/choose":
+                # A browser hands a page the dragged file's path only in Safari;
+                # Chrome and Firefox deliberately hide it, so a drop does nothing
+                # at all there. Asking macOS for its own picker works everywhere.
+                kind = "folder" if body.get("kind") == "folder" else "file"
+                script = ('choose folder with prompt "Pick a folder"'
+                          if kind == "folder" else
+                          'choose file with prompt "Pick an app or a file" '
+                          'default location (path to applications folder) '
+                          'without invisibles')
+                out = subprocess.run(
+                    ["osascript", "-e", f"POSIX path of ({script})"],
+                    capture_output=True, text=True, timeout=180)
+                picked = out.stdout.strip()
+                if not picked:
+                    self._json({"ok": False, "error": "cancelled"})
+                else:
+                    self._json({"ok": True, "tile": builder.tile_from_path(
+                        picked, str(body.get("page") or "main"),
+                        "dither" if body.get("mode") == "dither" else "auto")})
+            elif url.path == "/api/symbol":
+                name = str(body.get("name") or "")
+                mode = "dither" if body.get("mode") == "dither" else "auto"
+                as_ = config.free_icon_name(
+                    builder.slug(str(body.get("as") or "") or name))
+                onebit.convert(name, config.USER_ICONS, as_, symbol=True,
+                               mode=mode)
+                self._json({"ok": True, "icon": as_})
             elif url.path == "/api/add":
-                path = body.get("path")
-                if not isinstance(path, str):
+                dropped = body.get("path")
+                if not isinstance(dropped, str):
                     raise ValueError("path must be a string")
                 self._json({"ok": True, "tile": builder.tile_from_path(
-                    path, str(body.get("page") or "main"))})
+                    dropped, str(body.get("page") or "main"),
+                    "dither" if body.get("mode") == "dither" else "auto")})
             else:
                 self._json({"ok": False, "error": "not found"}, 404)
         except ValueError as err:
@@ -307,10 +454,21 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
+# Asking the media system what is playing costs a process launch every two
+# seconds. With nothing watching the panel there is nobody to show it to, so
+# the loop idles instead — it matters on a laptop, and this is meant to be left
+# running at login.
+_watching = [0.0]
+IDLE_AFTER = 60
+
+
 def sampler():
     tick = 0
     while True:
         try:
+            if time.time() - _watching[0] > IDLE_AFTER:
+                time.sleep(2)
+                continue
             if media.available():
                 media.sample()
                 media.sample_position()

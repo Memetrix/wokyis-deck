@@ -19,8 +19,7 @@ import time
 # and it silently answers null for everything. The whole layout travels.
 _BUNDLED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
                         "assets", "nowplaying", "bin", "nowplaying-cli")
-CLI = (_BUNDLED if os.access(_BUNDLED, os.X_OK)
-       else shutil.which("nowplaying-cli") or "/opt/homebrew/bin/nowplaying-cli")
+CLI = _BUNDLED
 SEEK_STEP = 10
 
 _state = {
@@ -33,8 +32,32 @@ _state = {
 }
 
 
+_works = None
+
+
 def available():
-    return os.access(CLI, os.X_OK)
+    """Being on disk and being executable is not the same as running: the
+    bundled tool is arm64, so on an Intel Mac it is a perfectly good file that
+    cannot start. Ask it once for real, and fall back to a copy the user may
+    have installed themselves before giving up on the card."""
+    global CLI, _works
+    if _works is not None:
+        return _works
+    for candidate in (_BUNDLED, shutil.which("nowplaying-cli"),
+                      "/opt/homebrew/bin/nowplaying-cli",
+                      "/usr/local/bin/nowplaying-cli"):
+        if not candidate or not os.access(candidate, os.X_OK):
+            continue
+        try:
+            r = subprocess.run([candidate, "get", "title"],
+                               capture_output=True, text=True, timeout=8)
+        except Exception:
+            continue
+        if r.returncode == 0:
+            CLI, _works = candidate, True
+            return True
+    _works = False
+    return False
 
 
 def _run(args, timeout=8):
